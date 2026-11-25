@@ -11,7 +11,8 @@ import warnings
 from .material import Material, material_property, cached_property
 from .mineral import Mineral
 from .solution import Solution
-from . import averaging_schemes
+from . import averaging_schemes, anisotropic_averaging_schemes
+from .anisotropy import AnisotropicMaterial
 
 from ..utils.reductions import independent_row_indices
 from ..utils.chemistry import sum_formulae, sort_element_list_to_IUPAC_order
@@ -216,6 +217,8 @@ class Composite(Material):
         """
         Set the averaging scheme for the moduli in the composite.
         Default is set to VoigtReussHill, when Composite is initialized.
+        Select an anisotropic scheme explicitly to compute effective moduli
+        or wave speeds for a composite with anisotropic phases.
         """
 
         if type(averaging_scheme) == str:
@@ -495,16 +498,52 @@ class Composite(Material):
         )
 
     @material_property
+    def _anisotropic_effective_moduli(self):
+        """
+        Average full crystal tensors once for both effective moduli.
+        """
+        tensors = []
+        for phase in self.phases:
+            if isinstance(phase, AnisotropicMaterial):
+                tensors.append(phase.isentropic_stiffness_tensor)
+            else:
+                k = phase.isentropic_bulk_modulus_reuss
+                g = phase.shear_modulus
+                tensor = np.zeros((6, 6))
+                tensor[:3, :3] = k - 2.0 * g / 3.0
+                tensor += np.diag([2.0 * g] * 3 + [g] * 3)
+                tensors.append(tensor)
+        return self.averaging_scheme.average_moduli(self.phase_volumes, tensors)
+
+    def _scalar_averaging_inputs(self):
+        if any(isinstance(phase, AnisotropicMaterial) for phase in self.phases):
+            raise NotImplementedError(
+                "Scalar averaging schemes do not support anisotropic phases. "
+                "Select an anisotropic averaging scheme explicitly, such as "
+                "burnman.anisotropic_averaging_schemes.SelfConsistent()."
+            )
+
+        volumes = self.phase_volumes
+        volume_fractions = volumes / sum(volumes)
+        bulk_moduli = np.array(
+            [phase.isentropic_bulk_modulus_reuss for phase in self.phases]
+        )
+        shear_moduli = np.array([phase.shear_modulus for phase in self.phases])
+        return volume_fractions, bulk_moduli, shear_moduli
+
+    @material_property
     def effective_isentropic_bulk_modulus(self):
         """
         Returns the effective isotropic, isentropic bulk modulus of the composite [Pa]
         Aliased with self.K_eff
         """
-        V_frac = self.phase_volumes / sum(self.phase_volumes)
-        K_ph = np.array([phase.isentropic_bulk_modulus_reuss for phase in self.phases])
-        G_ph = np.array([phase.shear_modulus for phase in self.phases])
-
-        return self.averaging_scheme.average_bulk_moduli(V_frac, K_ph, G_ph)
+        if isinstance(
+            self.averaging_scheme, anisotropic_averaging_schemes.AveragingScheme
+        ):
+            return self._anisotropic_effective_moduli[0]
+        return self.averaging_scheme.average_bulk_moduli(
+            *self._scalar_averaging_inputs()
+        )
 
     @material_property
     def effective_shear_modulus(self):
@@ -512,11 +551,13 @@ class Composite(Material):
         Returns the effective isotropic shear modulus of the mineral [Pa]
         Aliased with self.G_eff
         """
-        V_frac = self.phase_volumes / sum(self.phase_volumes)
-        K_ph = np.array([phase.isentropic_bulk_modulus_reuss for phase in self.phases])
-        G_ph = np.array([phase.shear_modulus for phase in self.phases])
-
-        return self.averaging_scheme.average_shear_moduli(V_frac, K_ph, G_ph)
+        if isinstance(
+            self.averaging_scheme, anisotropic_averaging_schemes.AveragingScheme
+        ):
+            return self._anisotropic_effective_moduli[1]
+        return self.averaging_scheme.average_shear_moduli(
+            *self._scalar_averaging_inputs()
+        )
 
     @material_property
     def p_wave_velocity(self):

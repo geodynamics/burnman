@@ -286,6 +286,7 @@ from .classes.polytope import MaterialPolytope
 from .classes import seismic
 from .classes import geotherm
 from .classes import averaging_schemes
+from .classes import anisotropic_averaging_schemes
 
 # Mineral library
 from . import minerals
