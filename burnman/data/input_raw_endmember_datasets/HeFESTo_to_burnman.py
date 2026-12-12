@@ -23,6 +23,8 @@ from burnman.utils.chemistry import dictionarize_formula
 from itertools import groupby
 import re
 
+from hefesto_configurational_entropy import endmember_configurational_entropy
+
 
 def all_equal(iterable):
     g = groupby(iterable)
@@ -332,6 +334,16 @@ for f in mbrdir.iterdir():
                     },
                 ]
             ]
+        # BurnMan normalizes the activities of pure endmembers to one, including
+        # disordered endmembers. This removes the configurational entropy of
+        # disorder of the pure endmember, so we must add it back as a
+        # linear modifier.
+        entropy = endmember_configurational_entropy(lines[0][0])
+        if entropy:
+            mbr_mods.setdefault(name, []).append(
+                ["linear", {"delta_E": 0.0, "delta_S": entropy, "delta_V": 0.0}]
+            )
+
         mbr_names[name] = (
             full_name.lower()
             .replace("-", "_")
