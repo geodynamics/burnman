@@ -2,8 +2,11 @@ import unittest
 from util import BurnManTest
 import copy
 import warnings
+import numpy as np
 
 import burnman
+from burnman.constants import gas_constant
+from burnman.minerals import SLB_2022, SLB_2024
 from burnman import Mineral, CombinedMineral
 from burnman.utils.chemistry import dictionarize_formula, formula_mass
 from burnman.tools.eos import check_eos_consistency
@@ -137,6 +140,28 @@ class test_endmembers(BurnManTest):
             abs(fcc.pressure - fcc.method.pressure(500.0, fcc.V, fcc.params)) < 1000.0
         )
         self.assertTrue(check_eos_consistency(fcc, including_shear_properties=False))
+
+    def test_slb_disordered_endmember_thermodynamics(self):
+        entropy_nal = 6 * gas_constant * np.log(2.0)
+        entropy_spinel = gas_constant * (
+            3.0 * np.log(4.0 / 3.0) + np.log(4.0) + 7 * np.log(8.0 / 7.0) + np.log(8.0)
+        )
+        for dataset, name, expected_S in (
+            (SLB_2022, "nnal", entropy_nal),
+            (SLB_2024, "nnal", entropy_nal),
+            (SLB_2022, "sp", entropy_spinel),
+            (SLB_2024, "sp", 0.0),
+        ):
+            phase = getattr(dataset, name)()
+            bare = Mineral(dict(phase.params))
+            pressure, temperature = 15.0e9, 1400.0
+            phase.set_state(pressure, temperature)
+            bare.set_state(pressure, temperature)
+
+            self.assertArraysAlmostEqual(
+                [phase.S - bare.S, phase.gibbs - bare.gibbs, phase.C_p - bare.C_p],
+                [expected_S, -temperature * expected_S, 0.0],
+            )
 
 
 if __name__ == "__main__":

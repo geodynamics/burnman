@@ -250,6 +250,10 @@ class cats(Mineral):
             "molar_mass": formula_mass(formula),
         }
 
+        self.property_modifiers = [
+            ["linear", {"delta_E": 0.0, "delta_S": 11.5262926433, "delta_V": 0.0}]
+        ]
+
         Mineral.__init__(self)
 
 
@@ -683,7 +687,8 @@ class fnal(Mineral):
         }
 
         self.property_modifiers = [
-            ["landau_slb_2022", {"Tc_0": 5.0, "S_D": 26.7627, "V_D": 0.0}]
+            ["landau_slb_2022", {"Tc_0": 5.0, "S_D": 26.7627, "V_D": 0.0}],
+            ["linear", {"delta_E": 0.0, "delta_S": 22.4770459699, "delta_V": 0.0}],
         ]
 
         Mineral.__init__(self)
@@ -820,7 +825,8 @@ class hc(Mineral):
         }
 
         self.property_modifiers = [
-            ["landau_slb_2022", {"Tc_0": 5.0, "S_D": 53.5254, "V_D": 0.0}]
+            ["landau_slb_2022", {"Tc_0": 5.0, "S_D": 53.5254, "V_D": 0.0}],
+            ["linear", {"delta_E": 0.0, "delta_S": 43.7631895264, "delta_V": 0.0}],
         ]
 
         Mineral.__init__(self)
@@ -1330,6 +1336,10 @@ class mnal(Mineral):
             "molar_mass": formula_mass(formula),
         }
 
+        self.property_modifiers = [
+            ["linear", {"delta_E": 0.0, "delta_S": 22.4770459699, "delta_V": 0.0}]
+        ]
+
         Mineral.__init__(self)
 
 
@@ -1405,6 +1415,10 @@ class namj(Mineral):
             "molar_mass": formula_mass(formula),
         }
 
+        self.property_modifiers = [
+            ["linear", {"delta_E": 0.0, "delta_S": 15.8768197746, "delta_V": 0.0}]
+        ]
+
         Mineral.__init__(self)
 
 
@@ -1458,6 +1472,10 @@ class nnal(Mineral):
             "Z": 1.0,
             "molar_mass": formula_mass(formula),
         }
+
+        self.property_modifiers = [
+            ["linear", {"delta_E": 0.0, "delta_S": 34.5788779299, "delta_V": 0.0}]
+        ]
 
         Mineral.__init__(self)
 
@@ -1587,6 +1605,10 @@ class sp(Mineral):
             "Z": 8.0,
             "molar_mass": formula_mass(formula),
         }
+
+        self.property_modifiers = [
+            ["linear", {"delta_E": 0.0, "delta_S": 43.7631895264, "delta_V": 0.0}]
+        ]
 
         Mineral.__init__(self)
 
