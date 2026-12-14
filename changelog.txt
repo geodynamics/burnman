@@ -1,6 +1,9 @@
 Changelog
 ---------
 
+Release v3.1.0 (December 14, 2026) includes
+  - Fixed entropy of disorder for disordered endmembers in SLB2022 and SLB2024.
+
 Release v3.0.0 (November 29, 2026) includes
   - Compatibility with Python 3.10-3.15.
   - Compatibility with NumPy 2.
