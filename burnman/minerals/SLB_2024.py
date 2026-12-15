@@ -2256,7 +2256,7 @@ class calcium_ferrite_structured_phase(Solution):
         - mgcf ([Mg][Al][Al])
         - fecf ([Fe][Al][Al])
         - nacf ([Na][Al][Si])
-        - hmag ([Fe][Fef][Fef])
+        - hmag ([Fex][Fef][Fef])
         - crcf ([Mg][Cr][Cr])
         """
         self.name = "calcium_ferrite_structured_phase"
@@ -2265,7 +2265,7 @@ class calcium_ferrite_structured_phase(Solution):
                 [mgcf(), "[Mg][Al][Al]"],
                 [fecf(), "[Fe][Al][Al]"],
                 [nacf(), "[Na][Al][Si]"],
-                [hmag(), "[Fe][Fef][Fef]"],
+                [hmag(), "[Fex][Fef][Fef]"],
                 [crcf(), "[Mg][Cr][Cr]"],
             ],
             alphas=[1.0, 1.0, 3.97647, 1.0, 1.0],
@@ -2745,7 +2745,7 @@ class mg_fe_aluminous_spinel(Solution):
         Endmembers (and site species distributions) are given in the order:
         - sp ([Mg][Al][Al])
         - hc ([Fe][Al][Al])
-        - smag ([Fe][Fef][Fef])
+        - smag ([Fex][Fef][Fef])
         - picr ([Mg][Cr][Cr])
         """
         self.name = "mg_fe_aluminous_spinel"
@@ -2753,7 +2753,7 @@ class mg_fe_aluminous_spinel(Solution):
             endmembers=[
                 [sp(), "[Mg][Al][Al]"],
                 [hc(), "[Fe][Al][Al]"],
-                [smag(), "[Fe][Fef][Fef]"],
+                [smag(), "[Fex][Fef][Fef]"],
                 [picr(), "[Mg][Cr][Cr]"],
             ],
             energy_interaction=[
