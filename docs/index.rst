@@ -35,8 +35,8 @@ If you use BurnMan in your work, we ask that you cite the following publications
 
  - Myhill, R., Cottaar, S., Heister, T., Rose, I., Unterborn, C.,
    Heinen, B. J., Dannberg, J., Gassmoeller, R. and Farla, R. (2026):
-   BurnMan v3.1.0 [Software]. Computational Infrastructure for Geodynamics. Zenodo.
-   `(https://doi.org/10.5281/zenodo.25204097) <https://doi.org/10.5281/zenodo.25204097>`_
+   BurnMan v3.2.0 [Software]. Computational Infrastructure for Geodynamics. Zenodo.
+   `(https://doi.org/10.5281/zenodo.25257780) <https://doi.org/10.5281/zenodo.25257780>`_
 
  - Cottaar S., Heister, T., Rose, I., and Unterborn, C. (2014). BurnMan: A
    lower mantle mineral physics toolkit, Geochemistry, Geophysics, and
