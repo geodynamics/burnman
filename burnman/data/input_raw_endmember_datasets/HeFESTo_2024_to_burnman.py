@@ -65,12 +65,12 @@ hardcoded_site_occupancies = {
     "wu": "[Fe]2[Fe]2",
     "wuls": "[Fels]2[Fels]2",
     "mag": "[Fef]0[Fef]2",  # first site not counted
-    "smag": "[Fe][Fef][Fef]",
+    "smag": "[Fex][Fef][Fef]",  # HeFESTo distinguishes first-site Fe from hc.
     "hepv": "[Fef][Fef]",
     "hlpv": "[Fef][Fefls]",
     "fapv": "[Fef][Al]",
     "hppv": "[Fef][Fef]",
-    "hmag": "[Fe][Fef][Fef]",
+    "hmag": "[Fex][Fef][Fef]",  # HeFESTo distinguishes first-site Fe from fecf.
     "acm": "[Na][Fef][Si]2",
     "andr": "[Ca]3[Fef][Fef]",
     "hem": "[Fef][Fef]",

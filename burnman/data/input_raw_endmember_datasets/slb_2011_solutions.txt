@@ -134,8 +134,9 @@ class plagioclase(Solution):
         self.name = "plagioclase"
         self.solution_model = SymmetricRegularSolution(
             endmembers=[
-                [anorthite(), "[Ca][Al]2Si2O8"],
-                [albite(), "[Na][Al1/2Si1/2]2Si2O8"],
+                # HeFESTo inv251010 mixes only Ca and Na.
+                [anorthite(), "[Ca]Al2Si2O8"],
+                [albite(), "[Na]AlSi3O8"],
             ],
             energy_interaction=[[26.0e3]],
         )

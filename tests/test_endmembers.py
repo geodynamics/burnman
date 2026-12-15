@@ -6,7 +6,7 @@ import numpy as np
 
 import burnman
 from burnman.constants import gas_constant
-from burnman.minerals import SLB_2022, SLB_2024
+from burnman.minerals import SLB_2011, SLB_2022, SLB_2024
 from burnman import Mineral, CombinedMineral
 from burnman.utils.chemistry import dictionarize_formula, formula_mass
 from burnman.tools.eos import check_eos_consistency
@@ -162,6 +162,26 @@ class test_endmembers(BurnManTest):
                 [phase.S - bare.S, phase.gibbs - bare.gibbs, phase.C_p - bare.C_p],
                 [expected_S, -temperature * expected_S, 0.0],
             )
+
+    def test_slb2011_plagioclase_mixes_on_the_ca_na_site(self):
+        phase = SLB_2011.plagioclase([0.5, 0.5])
+        phase.set_state(1.0e9, 1400.0)
+        self.assertArraysAlmostEqual(
+            [phase.excess_entropy, phase.excess_enthalpy],
+            [gas_constant * np.log(2.0), 26.0e3 / 4.0],
+        )
+
+    def test_slb2024_magnetite_endmembers_have_distinct_first_site_iron(self):
+        for phase, fractions in (
+            (SLB_2024.calcium_ferrite_structured_phase(), [0.0, 0.5, 0.0, 0.5, 0.0]),
+            (SLB_2024.mg_fe_aluminous_spinel(), [0.0, 0.5, 0.5, 0.0]),
+        ):
+            with self.subTest(solution=phase.name):
+                phase.set_composition(fractions)
+                phase.set_state(15.0e9, 1400.0)
+                self.assertFloatEqual(
+                    phase.excess_entropy, 3.0 * gas_constant * np.log(2.0)
+                )
 
 
 if __name__ == "__main__":
