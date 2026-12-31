@@ -1,0 +1,8 @@
+2026-12-31
+^^^^^^^^^^
+
+* The damped Newton solver now measures the distance to each linear
+  constraint as a fraction of the full Newton step when deciding which
+  constraints are active.
+
+  *JonchG, 2026/12/31*

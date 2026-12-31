@@ -216,6 +216,10 @@ class DampedNewtonSolver:
     current candidate solution using step size lambda, lambda is reduced to
     satisfy all constraints.
 
+    Before checking feasibility, the solver divides each nonzero row of A
+    and its corresponding offset in b by the largest absolute coefficient
+    in that row. This gives equivalent inequalities the same tolerance.
+
     If the current iterate lies on one or more constraints and the Newton step
     violates one or more of those constraints, the next step is calculated via
     the method of Lagrangian multipliers, minimizing the L2-norm of F(x_{i+1})
@@ -313,7 +317,6 @@ class DampedNewtonSolver:
         :type constraint_thresh: float, optional
         """
 
-        self.sol = Solution(x=guess, F=F(guess), store_iterates=store_iterates)
         self.F = F
         self.J = J
         self.tol = tol
@@ -321,15 +324,30 @@ class DampedNewtonSolver:
         self.constraint_thresh = constraint_thresh
         self.max_iterations = max_iterations
         self.lambda_bounds = lambda_bounds
-        self.linear_constraints = linear_constraints
         self.regularization = regularization
         self.cond_lu_thresh = cond_lu_thresh
         self.eps = 2.0 * np.finfo(float).eps
         self.max_condition_number = 1.0 / np.finfo(float).eps
 
+        # Normalize once so feasibility checks, rank tests and projections
+        # all use the same representation of each inequality.
+        A, b = (np.asarray(v, dtype=float) for v in linear_constraints)
+        if A.ndim == 0:
+            # The default scalar zero represents an unconstrained problem.
+            A = np.zeros((b.size, len(guess))) if A == 0 else A * np.eye(len(guess))
+        A = np.atleast_2d(A)
+        b = np.broadcast_to(b, (len(A),))
+        row_scale = np.max(np.abs(A), axis=1)
+        constant = row_scale == 0.0
+        if np.any(constant & (b > 0.0)):
+            raise ValueError("A constant linear inequality is infeasible.")
+        row_scale[constant] = 1.0
+        self.linear_constraints = (A / row_scale[:, None], b / row_scale)
+
         assert np.all(
             self._constraints(guess) < self.eps
         ), "The starting guess is outside the supplied constraints."
+        self.sol = Solution(x=guess, F=F(guess), store_iterates=store_iterates)
 
         if not isinstance(self.tol, float):
             self.tol = np.asarray(self.tol, dtype=np.float64)
@@ -365,39 +383,30 @@ class DampedNewtonSolver:
         self,
         x: npt.NDArray[np.float64],
         jac_x: npt.NDArray[np.float64],
-        c_x: npt.NDArray[np.float64],
-        c_prime: npt.NDArray[np.float64],
-    ) -> npt.NDArray[np.float64]:
+        A: npt.NDArray[np.float64],
+        b: npt.NDArray[np.float64],
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], float]:
         """
-        Compute a constrained Newton correction step using the
-        Karush-Kuhn-Tucker (KKT) formulation.
+        Project the Newton trial point onto the active constraints.
 
-        This method solves for the update ``dx`` that minimizes the linearized
-        residual ``||J(x).dx||`` subject to the active linear equality constraints
-        ``A.dx + c(x) = 0``:
+        Find the correction ``dx`` that minimizes ``dx.T @ H @ dx`` subject to
+        ``A @ (x + dx) + b = 0``, where H is the regularized and scaled
+        Jacobian product J^T J. The Karush-Kuhn-Tucker (KKT) system is::
 
-            [ J^TJ + alpha * I   c'^T ] [dx]   =  -[ 0 ]
-            [    c'        0  ] [lambda]         [c(x)]
+            [ H   A^T ] [  dx  ]     [    0    ]
+            [ A    0  ] [lambda]  = -[ A x + b ]
 
-        where:
-            * ``J`` is the Jacobian at ``x`` (``jac_x``)
-            * ``c_prime`` is the active constraint Jacobian
-            * ``c(x)`` are the constraint values
-            * ``lambda`` are the Lagrange multipliers
-            * ``alpha = self.regularization`` is a regularization parameter
+        Reuse the LU factors or truncated SVD for one refinement if
+        rounding leaves the projected point off an active boundary.
 
-        The KKT system is solved adaptively based on its condition number:
-            1. LU factorization for well-conditioned systems
-            2. SVD-based pseudo-inverse for ill-conditioned systems
-
-        :param x: Current solution vector.
+        :param x: Unconstrained Newton trial point.
         :type x: numpy.ndarray
-        :param jac_x: Jacobian of residuals at ``x``.
+        :param jac_x: Residual Jacobian at the start of the Newton step.
         :type jac_x: numpy.ndarray
-        :param c_x: Values of the active constraints at ``x``.
-        :type c_x: numpy.ndarray
-        :param c_prime: Jacobian of the active constraints.
-        :type c_prime: numpy.ndarray
+        :param A: Normalized rows of the active linear constraints.
+        :type A: numpy.ndarray
+        :param b: Corresponding normalized constraint offsets.
+        :type b: numpy.ndarray
 
         :return: Tuple ``(x_new, lambdas, condition_number)`` where:
           - **x_new** (*numpy.ndarray*) - Updated solution vector ``x + dx``.
@@ -407,25 +416,60 @@ class DampedNewtonSolver:
         """
 
         n_x = x.shape[0]
-        n_c = c_x.shape[0]
+        n_c = A.shape[0]
         JTJ_reg = jac_x.T @ jac_x + self.regularization * np.eye(n_x)
         scale = np.linalg.norm(JTJ_reg)
-        KKT = np.block([[JTJ_reg / scale, c_prime.T], [c_prime, np.zeros((n_c, n_c))]])
-        rhs = -np.concatenate([np.zeros(n_x), c_x])
+        KKT = np.block([[JTJ_reg / scale, A.T], [A, np.zeros((n_c, n_c))]])
 
         condition_number = np.linalg.cond(KKT)
         if condition_number < self.cond_lu_thresh:
-            dx_lambda = lu_solve(lu_factor(KKT), rhs)
+            lu = lu_factor(KKT)
+
+            def solve(rhs):
+                return lu_solve(lu, rhs)
+
         else:
             U, s, Vt = np.linalg.svd(KKT, full_matrices=False)
             tol = self.eps * max(KKT.shape) * np.max(s)
-            s_inv = np.where(s > tol, 1.0 / s, 0.0)
-            dx_lambda = Vt.T @ (s_inv * (U.T @ rhs))
+            s_inv = np.divide(1.0, s, out=np.zeros_like(s), where=s > tol)
 
-        dx = dx_lambda[:n_x]
-        lambdas = dx_lambda[n_x:]
+            def solve(rhs):
+                return Vt.T @ (s_inv * (U.T @ rhs))
 
-        return x + dx, lambdas, condition_number
+        rhs = np.zeros(n_x + n_c)
+        rhs[n_x:] = -(A @ x + b)
+        step = solve(rhs)
+        x_new = x + step[:n_x]
+        lambdas = step[n_x:]
+
+        # For small bounds, measure the projection error relative to the
+        # terms in A @ x_new + b. Cap the tolerance at the feasibility limit.
+        Ax = A @ x_new
+        residual = Ax + b
+        abs_Ax = np.abs(A) @ np.abs(x_new)
+        tolerance = self.eps * np.minimum(1.0, abs_Ax + np.abs(b))
+        if np.any((residual != 0.0) & (np.abs(residual) >= tolerance)):
+            # Where terms in A @ x_new cancel, aim just inside the boundary
+            # to allow for rounding in the next dot product. This margin is
+            # zero for single-coordinate bounds.
+            margin = self.eps * (abs_Ax - np.abs(Ax))
+            rhs[n_x:] = -(residual + margin)
+            correction = solve(rhs)
+            refined = x_new + correction[:n_x]
+            refined_residual = A @ refined + b
+
+            # Prioritize feasibility if some active equalities are incompatible.
+            if np.max(residual) >= self.eps:
+                improved = np.max(refined_residual) < np.max(residual)
+            else:
+                improved = np.all(refined_residual < self.eps) and np.max(
+                    np.abs(refined_residual)
+                ) < np.max(np.abs(residual))
+            if improved:
+                x_new = refined
+                lambdas += correction[n_x:]
+
+        return x_new, lambdas, condition_number
 
     def _constrain_step_to_feasible_region(
         self,
@@ -434,14 +478,19 @@ class DampedNewtonSolver:
         n_constraints: int,
         lmda: float,
         x_j: npt.NDArray[np.float64],
-    ) -> tuple[npt.NDArray[np.float64], float]:
+    ) -> tuple[float, npt.NDArray[np.float64], list[tuple[int, float]]]:
         """
-        Project a trial step back into the feasible region of linear inequality constraints.
+        Shorten a damped Newton step to satisfy linear inequality constraints.
 
-        Given a trial point x_j = x + lambda*dx, this method checks for constraint
-        violations and rescales the step to remain feasible. The scaling factor is
-        computed per violated constraint, and the smallest factor is applied to
-        lambda to ensure the trial point stays within the feasible region.
+        Given a trial point x_j = x + lambda*dx, this method checks for
+        constraint violations and rescales the step to remain feasible.
+        The scaling factor is computed per violated constraint.
+        The smallest of these fractions determines the largest admissible
+        step along dx.
+
+        All limiting step lengths are expressed as fractions of the full
+        Newton step so that active constraints can be identified independently
+        of the initial damping factor.
 
         :param x: Current solution vector.
         :type x: numpy.ndarray
@@ -458,110 +507,101 @@ class DampedNewtonSolver:
           - **lmda** (*float*) - Updated scaling factor ensuring feasibility.
           - **x_j** (*numpy.ndarray*) - Adjusted trial point within feasible region.
           - **violated_constraints** (*list[tuple[int, float]]*) - List of
-            (constraint index, scaling factor) for violated constraints, sorted by factor.
+            (constraint index, limiting lambda) pairs sorted by limiting lambda.
         :rtype: tuple[float, numpy.ndarray, list[tuple[int, float]]]
         """
         c_x_j = self._constraints(x_j)
         c_x = self._constraints(x)
         violated_constraints = sorted(
             [
-                (i, c_x[i] / (c_x[i] - c_x_j[i]))
+                (i, lmda * (c_x[i] / (c_x[i] - c_x_j[i])))
                 for i in range(n_constraints)
                 if c_x_j[i] >= self.eps
             ],
             key=lambda x: x[1],
         )
-        lmda *= violated_constraints[0][1]
+        lmda = violated_constraints[0][1]
         x_j = x + lmda * dx
         return lmda, x_j, violated_constraints
 
     def _lagrangian_walk_along_constraints(
         self,
-        dx: npt.NDArray[np.float64],
-        luJ: Any,
-        dx_norm: float,
+        newton_step: npt.NDArray[np.float64],
         violated_constraints: list[tuple[int, float]],
-    ) -> tuple[float, npt.NDArray[np.float64], npt.NDArray[np.float64], bool]:
+    ) -> tuple[
+        float,
+        npt.NDArray[np.float64],
+        npt.NDArray[np.float64],
+        tuple[float, float],
+        bool,
+    ]:
         """
         Attempt a constrained Newton step along active linear constraints
-        to remain feasible while decreasing the residual norm.
+        to remain feasible while decreasing the simplified Newton step norm.
 
-        :param dx: Newton step direction.
-        :param luJ: LU factorization of current Jacobian (from `lu_factor`).
-        :param dx_norm: L2 norm of the Newton step.
-        :param violated_constraints: List of (index, fraction) for constraints
-            that would be violated by the current step.
+        :param newton_step: Unconstrained Newton step.
+        :param violated_constraints: List of (index, limiting lambda) pairs for
+            constraints that would be violated by the current step.
 
-        :return: Tuple of (lambda, adjusted trial point x_j, full Newton step dx,
-                persistent_bound_violation flag).
+        :return: Tuple of (lambda, adjusted trial point x_j, projected step dx,
+                damping bounds for dx, persistent_bound_violation flag).
         """
         sol = self.sol
 
-        # Split constraints into active and inactive based on proximity to boundary
+        # Select the boundaries to follow during the constrained step.
         active_idx = [
             i for i, vc in violated_constraints if vc < self.constraint_thresh
         ]
-        inactive_idx = [
-            i for i, vc in violated_constraints if vc >= self.constraint_thresh
-        ]
+        A, b = self.linear_constraints
+        x_n = sol.x + newton_step
 
-        # Evaluate active constraints and corresponding Jacobian
-        c_active = self._constraints(sol.x + dx)[active_idx]
-        A_active = self.linear_constraints[0][active_idx]
-        x_n = sol.x + dx
-        persistent_violation = False
+        def project(indices):
+            return self._solve_subject_to_constraints(
+                x_n, sol.J, A[indices], b[indices]
+            )[0]
 
-        # Solve KKT system along active constraints if well-posed
-        if len(A_active) > 0 and np.linalg.matrix_rank(A_active) == len(dx):
-            n_act = len(active_idx)
-            # Attempt to remove one active constraint at a time if necessary
-            for i_rm in range(n_act):
-                keep_idx = [active_idx[j] for j in range(n_act) if j != i_rm]
-                c_subset = self._constraints(sol.x + dx)[keep_idx]
-                A_subset = self.linear_constraints[0][keep_idx]
-                x_m = self._solve_subject_to_constraints(
-                    x_n, sol.J, c_subset, A_subset
-                )[0]
-                if self._constraints(x_m)[active_idx[i_rm]] < 0:
+        # At a corner, try releasing one constraint to allow motion along an edge.
+        n = len(newton_step)
+        if len(active_idx) >= n and np.linalg.matrix_rank(A[active_idx]) == n:
+            for i in active_idx:
+                x_m = project([j for j in active_idx if j != i])
+                if self._constraints(x_m)[i] < 0:
                     break
+            else:
+                x_m = project(active_idx)
         else:
-            x_m = self._solve_subject_to_constraints(x_n, sol.J, c_active, A_active)[0]
+            x_m = project(active_idx)
 
-        # Update step and damping factor
         dx = x_m - sol.x
-        lmda_min, lmda_max = self.lambda_bounds(dx, sol.x)
-        lmda = lmda_max
-        x_j = sol.x + lmda * dx
+        lmda_bounds = self.lambda_bounds(dx, sol.x)
 
-        # Check feasibility at minimum lambda
-        try:
-            x_j_min = sol.x + lmda_min * dx
-            F_j_min = self.F(x_j_min)
-            dxbar_j_min = lu_solve(luJ, -F_j_min)
-            if np.linalg.norm(dxbar_j_min) > dx_norm or np.linalg.norm(dx) < self.eps:
-                persistent_violation = True
-        except Exception:
-            persistent_violation = True
+        # With J fixed at x, the derivative of 0.5 * ||J^-1 F(x + t * dx)||^2
+        # at t = 0 is -newton_step @ dx. Test it directly to avoid subtracting
+        # nearly equal norms. Allow for cancellation in the dot product.
+        roundoff = n * self.eps * (np.abs(newton_step) @ np.abs(dx))
+        if np.linalg.norm(dx) < self.eps or newton_step @ dx <= roundoff:
+            return 0.0, sol.x, dx, lmda_bounds, True
 
-        # Check that inactive constraints are not now violated
-        # If they are, rescale lambda
-        if inactive_idx:
-            c_inactive_new = self._constraints(x_j)[inactive_idx]
-            if not np.all(c_inactive_new < self.eps):
-                c_inactive_old = self._constraints(sol.x)[inactive_idx]
-                violated_new = sorted(
-                    [
-                        (i, c_inactive_old[i] / (c_inactive_old[i] - c_inactive_new[i]))
-                        for i in range(len(inactive_idx))
-                        if c_inactive_new[i] >= self.eps
-                    ],
-                    key=lambda t: t[1],
-                )
-                # Rescale lambda to maintain feasibility
-                lmda *= violated_new[0][1]
+        lmda = lmda_bounds[1]
+        x_j = x_m if lmda == 1.0 else sol.x + lmda * dx
+
+        # Projection can cross a previously satisfied bound. Dependent active
+        # constraints may also have no common point on their boundaries.
+        constraints = self._constraints(x_j)
+        if not np.all(constraints < self.eps):
+            lmda, x_j, _ = self._constrain_step_to_feasible_region(
+                sol.x, dx, len(constraints), lmda, x_j
+            )
+            # Rounding can put the shortened step just outside the boundary.
+            if lmda <= 0.0:
+                return 0.0, sol.x, dx, lmda_bounds, True
+            if not np.all(self._constraints(x_j) < self.eps):
+                lmda *= 0.5
                 x_j = sol.x + lmda * dx
+                if not np.all(self._constraints(x_j) < self.eps):
+                    return 0.0, sol.x, dx, lmda_bounds, True
 
-        return lmda, x_j, dx, persistent_violation
+        return lmda, x_j, dx, lmda_bounds, False
 
     def _check_convergence(
         self,
@@ -660,8 +700,11 @@ class DampedNewtonSolver:
                 require_posteriori_loop = False
                 dxprev = dx
             else:
-                if np.abs(lmda - lmda_bounds[0]) < self.eps:
+                # A constraint may already have shortened the step below the
+                # minimum damping factor. Backtracking must never enlarge it.
+                if lmda - lmda_bounds[0] < self.eps:
                     minimum_lmda = True
+                    break
                 h_j = (
                     (2.0 / lmda)
                     * np.linalg.norm((dxbar_j - (1.0 - lmda) * dx), ord=2)
@@ -736,10 +779,8 @@ class DampedNewtonSolver:
                 )
 
             if lmda < self.eps:
-                lmda, x_j, dx, persistent_bound_violation = (
-                    self._lagrangian_walk_along_constraints(
-                        dx, luJ, dx_norm, violated_constraints
-                    )
+                lmda, x_j, dx, lmda_bounds, persistent_bound_violation = (
+                    self._lagrangian_walk_along_constraints(dx, violated_constraints)
                 )
 
             # Evaluate simplified Newton step
