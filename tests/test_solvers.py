@@ -23,6 +23,20 @@ class test_solvers(BurnManTest):
                 self.assertLessEqual(sol.x[0], 1.0e-12)
                 self.assertAlmostEqual(sol.x[1], min(1.0e-8, y_limit), delta=1.0e-20)
 
+    def test_small_bound_after_projection(self):
+        # Subtracting a correction of order 1e4 from the Newton trial point
+        # can leave the projected point outside the 1e-12 bound.
+        target = np.array([1.0e4, 1.0])
+        sol = damped_newton_solve(
+            F=lambda x: x - target,
+            J=lambda x: np.eye(2),
+            guess=np.zeros(2),
+            max_iterations=1,
+            linear_constraints=(np.array([[1.0, 0.0]]), np.array([-1.0e-12])),
+        )
+        self.assertLessEqual(sol.x[0], 1.0e-12 + 2.0 * np.finfo(float).eps)
+        self.assertAlmostEqual(sol.x[1], 1.0)
+
     # The following tests are taken from More et al, 1981; doi:10.1145/355934.355936
     # (Testing Unconstrained Optimization Software)
     def test_dns_rosenbrock_1(self):

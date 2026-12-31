@@ -526,6 +526,13 @@ class DampedNewtonSolver:
                     break
         else:
             x_m = self._solve_subject_to_constraints(x_n, sol.J, c_active, A_active)[0]
+            # Subtracting a large correction can lose the small offset of a
+            # bound. Refine once at the projected point if it is infeasible.
+            residual = self._constraints(x_m)[active_idx]
+            if np.any(residual >= self.eps):
+                x_m = self._solve_subject_to_constraints(
+                    x_m, sol.J, residual, A_active
+                )[0]
 
         # Update step and damping factor
         dx = x_m - sol.x
