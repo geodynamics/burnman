@@ -6,6 +6,23 @@ from burnman.optimize.nonlinear_solvers import damped_newton_solve, TerminationC
 
 
 class test_solvers(BurnManTest):
+    def test_damped_step_along_constraint(self):
+        # The x bound is reached after 1e-8 of the damped step, i.e.
+        # 1e-16 of the full Newton step. The y direction remains feasible.
+        target = np.array([1.0e4, 1.0])
+        for y_limit in (1.0, 5.0e-9):
+            with self.subTest(y_limit=y_limit):
+                sol = damped_newton_solve(
+                    F=lambda x: x - target,
+                    J=lambda x: np.eye(2),
+                    guess=np.zeros(2),
+                    lambda_bounds=lambda dx, x: (1.0e-8, 1.0e-8),
+                    linear_constraints=(np.eye(2), np.array([-1.0e-12, -y_limit])),
+                    max_iterations=1,
+                )
+                self.assertLessEqual(sol.x[0], 1.0e-12)
+                self.assertAlmostEqual(sol.x[1], min(1.0e-8, y_limit), delta=1.0e-20)
+
     # The following tests are taken from More et al, 1981; doi:10.1145/355934.355936
     # (Testing Unconstrained Optimization Software)
     def test_dns_rosenbrock_1(self):

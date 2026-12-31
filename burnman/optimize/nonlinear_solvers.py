@@ -434,14 +434,14 @@ class DampedNewtonSolver:
         n_constraints: int,
         lmda: float,
         x_j: npt.NDArray[np.float64],
-    ) -> tuple[npt.NDArray[np.float64], float]:
+    ) -> tuple[float, npt.NDArray[np.float64], list[tuple[int, float]]]:
         """
         Project a trial step back into the feasible region of linear inequality constraints.
 
         Given a trial point x_j = x + lambda*dx, this method checks for constraint
-        violations and rescales the step to remain feasible. The scaling factor is
-        computed per violated constraint, and the smallest factor is applied to
-        lambda to ensure the trial point stays within the feasible region.
+        violations and rescales the step to remain feasible. Express each bound
+        as a fraction of the full Newton step so that the step-size and active
+        constraint tests use the same scale.
 
         :param x: Current solution vector.
         :type x: numpy.ndarray
@@ -458,20 +458,20 @@ class DampedNewtonSolver:
           - **lmda** (*float*) - Updated scaling factor ensuring feasibility.
           - **x_j** (*numpy.ndarray*) - Adjusted trial point within feasible region.
           - **violated_constraints** (*list[tuple[int, float]]*) - List of
-            (constraint index, scaling factor) for violated constraints, sorted by factor.
+            (constraint index, limiting lambda) pairs sorted by limiting lambda.
         :rtype: tuple[float, numpy.ndarray, list[tuple[int, float]]]
         """
         c_x_j = self._constraints(x_j)
         c_x = self._constraints(x)
         violated_constraints = sorted(
             [
-                (i, c_x[i] / (c_x[i] - c_x_j[i]))
+                (i, lmda * (c_x[i] / (c_x[i] - c_x_j[i])))
                 for i in range(n_constraints)
                 if c_x_j[i] >= self.eps
             ],
             key=lambda x: x[1],
         )
-        lmda *= violated_constraints[0][1]
+        lmda = violated_constraints[0][1]
         x_j = x + lmda * dx
         return lmda, x_j, violated_constraints
 
@@ -489,8 +489,8 @@ class DampedNewtonSolver:
         :param dx: Newton step direction.
         :param luJ: LU factorization of current Jacobian (from `lu_factor`).
         :param dx_norm: L2 norm of the Newton step.
-        :param violated_constraints: List of (index, fraction) for constraints
-            that would be violated by the current step.
+        :param violated_constraints: List of (index, limiting lambda) pairs for
+            constraints that would be violated by the current step.
 
         :return: Tuple of (lambda, adjusted trial point x_j, full Newton step dx,
                 persistent_bound_violation flag).
