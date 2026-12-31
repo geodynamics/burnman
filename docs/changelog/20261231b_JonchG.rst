@@ -1,0 +1,7 @@
+2026-12-31
+^^^^^^^^^^
+
+* Seismic tables now interpolate radius using increasing pressure and
+  accept a scalar pressure when looking up depth.
+
+  *JonchG, 2026/12/31*
