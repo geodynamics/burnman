@@ -527,7 +527,7 @@ class DampedNewtonSolver:
     def _lagrangian_walk_along_constraints(
         self,
         newton_step: npt.NDArray[np.float64],
-        violated_constraints: list[tuple[int, float]],
+        active_idx: list[int],
     ) -> tuple[
         float,
         npt.NDArray[np.float64],
@@ -540,18 +540,13 @@ class DampedNewtonSolver:
         to remain feasible while decreasing the simplified Newton step norm.
 
         :param newton_step: Unconstrained Newton step.
-        :param violated_constraints: List of (index, limiting lambda) pairs for
-            constraints that would be violated by the current step.
+        :param active_idx: Indices of the boundaries to follow.
 
         :return: Tuple of (lambda, adjusted trial point x_j, projected step dx,
                 damping bounds for dx, persistent_bound_violation flag).
         """
         sol = self.sol
 
-        # Select the boundaries to follow during the constrained step.
-        active_idx = [
-            i for i, vc in violated_constraints if vc < self.constraint_thresh
-        ]
         A, b = self.linear_constraints
         x_n = sol.x + newton_step
 
@@ -778,10 +773,23 @@ class DampedNewtonSolver:
                     )
                 )
 
-            if lmda < self.eps:
-                lmda, x_j, dx, lmda_bounds, persistent_bound_violation = (
-                    self._lagrangian_walk_along_constraints(dx, violated_constraints)
-                )
+                # Damping can shift the iterate a roundoff-sized distance from
+                # the boundary of an active constraint. Follow the boundary
+                # if reaching it would require less than the minimum step.
+                A, b = self.linear_constraints
+                active_idx = [
+                    i
+                    for i, fraction in violated_constraints
+                    if fraction < self.constraint_thresh
+                    or (
+                        fraction < lmda_bounds[0]
+                        and abs(A[i] @ sol.x + b[i]) < self.eps
+                    )
+                ]
+                if active_idx:
+                    lmda, x_j, dx, lmda_bounds, persistent_bound_violation = (
+                        self._lagrangian_walk_along_constraints(dx, active_idx)
+                    )
 
             # Evaluate simplified Newton step
             F_j = self.F(x_j)

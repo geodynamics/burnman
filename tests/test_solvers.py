@@ -293,6 +293,33 @@ class test_solvers(BurnManTest):
                 self.assertLessEqual(sol.x[0], 1.0e-12)
                 self.assertAlmostEqual(sol.x[1], min(1.0e-8, y_limit), delta=1.0e-20)
 
+    def test_first_newton_step_near_a_lower_bound(self):
+        """
+        Check when the solver treats the lower bound x >= 0 as active.
+
+        From (x0, 0), the unconstrained Newton step would end at (-1/8, 1).
+        If x0 is within roundoff of zero, the first step should follow the
+        bound to (0, 1). For x0 = 1e-10, it should stop where the Newton
+        step first meets the bound, at (0, x0 / (x0 + 1/8)).
+
+        Both starting points should converge to (1/8, 1).
+        """
+        eps = 2.0 * np.finfo(float).eps
+        for x0 in (eps / 4.0, 1.0e-10):
+            with self.subTest(x0=x0):
+                sol = damped_newton_solve(
+                    F=lambda x: np.array([x[0] + 0.125 - 0.25 * x[1] ** 2, x[1] - 1.0]),
+                    J=lambda x: np.array([[1.0, -0.5 * x[1]], [0.0, 1.0]]),
+                    guess=np.array([x0, 0.0]),
+                    linear_constraints=(np.array([[-1.0, 0.0]]), np.zeros(1)),
+                    store_iterates=True,
+                )
+                self.assertEqual(sol.code, TerminationCode.SUCCESS)
+                self.assertArraysAlmostEqual(sol.x, [0.125, 1.0])
+                y = 1.0 if x0 < eps else x0 / (x0 + 0.125)
+                self.assertAlmostEqual(sol.iterates.x[1, 0], 0.0, delta=eps)
+                self.assertAlmostEqual(sol.iterates.x[1, 1], y, delta=eps)
+
     def test_uphill_projected_step(self):
         """
         Check that the solver rejects a locally uphill direction.
@@ -578,10 +605,13 @@ class test_solvers(BurnManTest):
         with iron fractions of 0.21544070 and 0.36612120 respectively.
         """
         bulk = {"Mg": 1.4, "Fe": 0.6, "Si": 1.0, "O": 4.0}
-        for f_wad in (0.0, 0.01, 0.5, 0.99, 1.0):
-            with self.subTest(f_wad=f_wad):
-                ol = SLB_2011.mg_fe_olivine([0.50, 0.50])
-                wad = SLB_2011.mg_fe_wadsleyite([0.49, 0.51])
+        starts = [(f, 0.50) for f in (0.0, 0.01, 0.5, 0.99, 1.0)]
+        # A small perturbation can leave a trace of olivine after damping.
+        starts.append((0.0, 0.50 - 8.0 * np.finfo(float).eps))
+        for f_wad, fe in starts:
+            with self.subTest(f_wad=f_wad, fe=fe):
+                ol = SLB_2011.mg_fe_olivine([1.0 - fe, fe])
+                wad = SLB_2011.mg_fe_wadsleyite([0.99 - fe, fe + 0.01])
                 assemblage = burnman.Composite([ol, wad], [1.0 - f_wad, f_wad])
                 sol, _ = burnman.equilibrate(
                     bulk, assemblage, [("P", 12.0e9), ("T", 1600.0)]
