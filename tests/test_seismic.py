@@ -7,6 +7,34 @@ from burnman.tools import output_seismo
 
 
 class test_seismic(BurnManTest):
+    def test_pressure_depth_radius(self):
+        model = burnman.seismic.PREM()
+        # The first depth is tabulated and the second lies between samples.
+        depths = np.array([40.0e3, 50.0e3])
+        pressures = model.pressure(depths)
+        np.testing.assert_allclose(model.depth(pressures), depths)
+        np.testing.assert_allclose(model.radius(pressures), model.earth_radius - depths)
+        self.assertAlmostEqual(model.radius(pressures[0]), 6331.0e3)
+
+    def test_depth_scalar_and_pressure_bounds(self):
+        model = burnman.seismic.PREM()
+        self.assertAlmostEqual(model.depth(1.1239e9), 40.0e3)
+        for pressure in (-1.0, model.table_pressure[-1] + 1.0):
+            with self.subTest(pressure=pressure):
+                with self.assertRaisesRegex(ValueError, "Pressure outside range"):
+                    model.depth(pressure)
+
+    def test_elastic_moduli_across_core_mantle_boundary(self):
+        model = burnman.seismic.PREM()
+        depths = np.array([2800.0e3, 3000.0e3])
+        rho, vp, vs, bulk, shear = model.evaluate(
+            ["density", "v_p", "v_s", "K", "G"], depths
+        )
+        self.assertGreater(shear[0], 0.0)
+        self.assertEqual(shear[1], 0.0)
+        np.testing.assert_allclose(shear / rho, vs**2)
+        np.testing.assert_allclose((bulk + 4.0 * shear / 3.0) / rho, vp**2)
+
     def test_internal_depth_list(self):
         models = [
             burnman.seismic.PREM(),

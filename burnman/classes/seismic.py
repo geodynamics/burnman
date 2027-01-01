@@ -283,7 +283,7 @@ class SeismicTable(Seismic1DModel):
         return bullen
 
     def depth(self, pressure):
-        if max(pressure) > max(self.table_pressure) or min(pressure) < min(
+        if np.max(pressure) > np.max(self.table_pressure) or np.min(pressure) < np.min(
             self.table_pressure
         ):
             raise ValueError("Pressure outside range of SeismicTable")
@@ -292,12 +292,10 @@ class SeismicTable(Seismic1DModel):
         return depth
 
     def radius(self, pressure):
-        radius = np.interp(
-            pressure,
-            self.table_pressure[::-1],
-            self.earth_radius - self.table_depth[::-1],
+        # Pressure increases with depth. Only the interpolated radii decrease.
+        return np.interp(
+            pressure, self.table_pressure, self.earth_radius - self.table_depth
         )
-        return radius
 
     def _lookup(self, depth, value_table):
         return np.interp(depth, self.table_depth, value_table)
