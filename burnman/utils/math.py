@@ -5,7 +5,7 @@
 
 
 import numpy as np
-from scipy.ndimage.filters import gaussian_filter
+from scipy.ndimage import gaussian_filter
 from scipy.interpolate import RegularGridInterpolator
 from scipy.special import gamma, gammainc, exp1
 from sympy import Matrix, Rational
@@ -240,7 +240,7 @@ def smooth_array(
     :type truncate: float
     :param mode: {'reflect', 'constant', 'nearest', 'mirror', 'wrap', 'inverse_mirror'}
         The mode parameter determines how the array borders are handled
-        either by scipy.ndimage.filters.gaussian_filter.
+        either by scipy.ndimage.gaussian_filter.
         Default is 'inverse_mirror', which uses
         :func:`burnman.tools.math._pad_ndarray_inverse_mirror`.
     :type mode: str
@@ -300,7 +300,7 @@ def interp_smoothed_array_and_derivatives(
     :type truncate: float
     :param mode: {'reflect', 'constant', 'nearest', 'mirror', 'wrap', 'inverse_mirror'}
         The mode parameter determines how the array borders are handled
-        either by scipy.ndimage.filters.gaussian_filter.
+        either by scipy.ndimage.gaussian_filter.
         Default is 'inverse_mirror', which uses
         :func:`burnman.tools.math._pad_ndarray_inverse_mirror`.
     :type mode: str
